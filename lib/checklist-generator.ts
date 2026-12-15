@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
 type RegSection = Record<string, unknown>
 
 type MarketData = {
@@ -180,4 +182,24 @@ export function generateChecklist(market: MarketData, farm: FarmData): Checklist
   items.sort((a, b) => (priorityOrder[a.priority] ?? 1) - (priorityOrder[b.priority] ?? 1))
 
   return items
+}
+
+/**
+ * Replace a farm's checklist with fresh items for a market.
+ * Returns how many items were written.
+ */
+export async function regenerateChecklist(
+  admin: SupabaseClient,
+  profile: FarmData & { id: string; market_id?: string | null },
+  market: MarketData & { id: string },
+): Promise<number> {
+  await admin.from('fr_checklist_items').delete().eq('farm_id', profile.id)
+  const items = generateChecklist(market, profile)
+  if (items.length > 0) {
+    const { error } = await admin
+      .from('fr_checklist_items')
+      .insert(items.map(item => ({ ...item, farm_id: profile.id, market_id: market.id })))
+    if (error) throw new Error(error.message)
+  }
+  return items.length
 }

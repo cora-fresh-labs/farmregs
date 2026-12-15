@@ -1,68 +1,39 @@
 import { NextResponse } from 'next/server'
-import { createSupabaseServer } from '@/lib/supabase-server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { getSessionUser } from '@/lib/supabase-server'
+import { getSupabaseAdmin } from '@/lib/supabase'
+import { getOwnFarmProfile } from '@/lib/farm'
+import { errorResponse } from '@/lib/http'
 
 export async function GET() {
   try {
-    const supabase = await createSupabaseServer()
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getSessionUser()
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const profile = await getOwnFarmProfile(user)
+    if (!profile) return NextResponse.json({ error: 'Farm profile not found' }, { status: 404 })
 
-    // Lookup profile: try user_id first, fall back to email (auto-migration)
-    let profile = null
-    const { data: byUserId } = await supabaseAdmin
-      .from('farm_profiles')
-      .select('*')
-      .eq('user_id', user.id)
-      .maybeSingle()
+    const admin = getSupabaseAdmin()
 
-    if (byUserId) {
-      profile = byUserId
-    } else {
-      // Fall back to email match — one-time migration
-      const { data: byEmail } = await supabaseAdmin
-        .from('farm_profiles')
-        .select('*')
-        .eq('email', user.email!)
-        .maybeSingle()
-
-      if (byEmail) {
-        await supabaseAdmin
-          .from('farm_profiles')
-          .update({ user_id: user.id })
-          .eq('id', byEmail.id)
-        profile = byEmail
-      }
-    }
-
-    if (!profile) {
-      return NextResponse.json({ error: 'Farm profile not found' }, { status: 404 })
-    }
-
-    // Get documents with auto-computed status based on expiry
-    const { data: rawDocs } = await supabaseAdmin
+    // Documents with status worked out from the expiry date
+    const { data: rawDocs } = await admin
       .from('farm_documents')
       .select('*')
       .eq('farm_id', profile.id)
       .order('expiry_date', { ascending: true })
 
-    const today = new Date()
+    const today = Date.now()
     const documents = (rawDocs || []).map(doc => {
       if (!doc.expiry_date) return doc
-      const expiry = new Date(doc.expiry_date)
-      const daysUntil = Math.ceil((expiry.getTime() - today.getTime()) / 86400000)
+      const daysUntil = Math.ceil((new Date(doc.expiry_date).getTime() - today) / 86400000)
       let status = 'active'
       if (daysUntil < 0) status = 'expired'
       else if (daysUntil <= 60) status = 'expiring_soon'
       return { ...doc, status }
     })
 
-    // Get applicable regulations filtered by country
+    // Regulations for this farm's country, state and type
     const farmCountry = profile.country || 'US'
-    const { data: allRegs } = await supabaseAdmin
+    const { data: allRegs } = await admin
       .from('farm_regulations')
       .select('*')
       .eq('country', farmCountry)
@@ -76,17 +47,16 @@ export async function GET() {
       return reg.farm_types.some((t: string) => profile.farm_type.includes(t))
     })
 
-    // Get alerts
-    const { data: alerts } = await supabaseAdmin
+    const { data: alerts } = await admin
       .from('farm_alerts')
       .select('*')
       .eq('farm_id', profile.id)
       .order('created_at', { ascending: false })
 
-    // Fetch pinned market if set
     let pinnedMarket = null
+    let checklistItems = null
     if (profile.market_id) {
-      const { data: market } = await supabaseAdmin
+      const { data: market } = await admin
         .from('fr_markets')
         .select('*, fr_states!inner(abbr, name)')
         .eq('id', profile.market_id)
@@ -96,18 +66,13 @@ export async function GET() {
         const { fr_states, ...rest } = market as Record<string, unknown>
         pinnedMarket = { ...rest, state: fr_states }
       }
-    }
 
-    // Fetch checklist items if pinned market
-    let checklistItems = null
-    if (profile.market_id) {
-      const { data: items } = await supabaseAdmin
+      const { data: items } = await admin
         .from('fr_checklist_items')
         .select('*')
         .eq('farm_id', profile.id)
         .order('priority', { ascending: true })
         .order('section', { ascending: true })
-
       checklistItems = items
     }
 
@@ -120,7 +85,6 @@ export async function GET() {
       checklistItems,
     })
   } catch (err) {
-    console.error('Dashboard error:', err)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return errorResponse(err, 'dashboard', 'Internal server error')
   }
 }

@@ -12,3 +12,14 @@ Found during the Phase 0 code read on 2026-12-15. Status is updated as fixes lan
 | 6 | app/api/chat/route.ts | Gated (Pro) answers were sent in full to free users and only blurred in the browser. Client could also send `system` role messages. | Fixed in Phase 1: gated answers are cut to a preview on the server; only `user` and `assistant` roles pass through, messages are length-capped. |
 | 7 | app/api/notify/route.ts | Signed-in only and sends only to the caller's own profile email (good). Farm name and other user text went into the email HTML unescaped. | Phase 1: kept owner-only, HTML-escaped all user text, returns 503 not_configured when RESEND_API_KEY is unset. No Bearer route added, because nothing calls it on a schedule. |
 | 8 | app/auth/callback/route.ts | Looked up the profile with a string-built `.or(...)` filter through the anon client, so the result depended on row level security. | Fixed in Phase 1: uses two `.eq()` lookups with the server-side client. |
+| 9 | dashboard, chat, notify, pin-market (email fallback) | When no profile matched the user id, the routes looked up the profile by email and overwrote its `user_id`, even if it was already linked to a different account. | Fixed in Phase 1: one helper, lib/farm.ts getOwnFarmProfile, links the profile only when `user_id` is empty. A profile already linked to another account is not handed over. Side effect: if someone deletes and re-creates their Supabase account, Clint has to clear `user_id` on their row by hand. |
+| 10 | public API error bodies | /api/states and /api/states/[abbr] returned raw database error messages to the browser. | Fixed in Phase 1: generic message to the browser, detail in the server log. |
+
+## Notify route decision
+
+`POST /api/notify` stays signed-in owner only. It reads the farm from the session and sends to that farm's own email, so nobody can make it email another person. No Bearer-secret mode was added because no cron or job calls it. If RESEND_API_KEY is unset it returns 503 not_configured and sends nothing.
+
+## Not changed (noted for later)
+
+- No rate limit on /api/signup, /api/chat or /api/notify. A signed-in user could press "Send compliance digest" many times. Vercel's firewall rate limiting or a small counter table would fix it; left for Clint to decide.
+- Row level security on the existing tables was not inspected (no live database access in this run). All server routes use the secret key and scope by the signed-in user's farm id in code.

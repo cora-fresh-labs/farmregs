@@ -10,6 +10,12 @@ export function useUser() {
 
   useEffect(() => {
     const supabase = createSupabaseBrowser()
+    if (!supabase) {
+      // Sign-in is not set up on this deployment. Treat everyone as signed out.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setLoading(false)
+      return
+    }
 
     supabase.auth.getUser().then(({ data: { user } }) => {
       setUser(user)

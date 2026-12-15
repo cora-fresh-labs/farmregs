@@ -5,6 +5,7 @@ import Link from 'next/link'
 import Header from '@/components/Header'
 import ChatWidget from '@/components/ChatWidget'
 import ChecklistSection from '@/components/ChecklistSection'
+import NotSetUp from '@/components/NotSetUp'
 import type { FarmProfile, FarmDocument, FarmRegulation, FarmAlert, Market } from '@/lib/supabase'
 
 type DashboardData = {
@@ -25,8 +26,8 @@ type ChecklistItem = {
   is_checked: boolean
 }
 
-function DaysUntil({ date }: { date: string }) {
-  const days = Math.ceil((new Date(date).getTime() - Date.now()) / 86400000)
+function DaysUntil({ date, now }: { date: string; now: number }) {
+  const days = Math.ceil((new Date(date).getTime() - now) / 86400000)
   if (days < 0) return <span className="text-red-600 font-semibold">Expired {Math.abs(days)}d ago</span>
   if (days <= 30) return <span className="text-amber-600 font-semibold">Expires in {days}d</span>
   return <span className="text-[var(--teal)]">Exp. {new Date(date).toLocaleDateString()}</span>
@@ -83,11 +84,14 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [notSetUp, setNotSetUp] = useState(false)
+  const [loadedAt] = useState(() => Date.now())
 
   useEffect(() => {
     fetch('/api/dashboard')
-      .then(r => r.json())
-      .then(d => {
+      .then(async r => {
+        if (r.status === 503) { setNotSetUp(true); return }
+        const d = await r.json()
         if (d.error) { setError(d.error); return }
         setData(d)
       })
@@ -101,6 +105,13 @@ export default function DashboardPage() {
         <div className="w-8 h-8 border-2 border-[var(--navy)] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
         <p className="text-[var(--slate)] font-[family-name:var(--font-body)]">Loading your compliance dashboard...</p>
       </div>
+    </div>
+  )
+
+  if (notSetUp) return (
+    <div className="min-h-screen bg-[var(--white)]">
+      <Header />
+      <NotSetUp what="Your dashboard" />
     </div>
   )
 
@@ -357,7 +368,7 @@ export default function DashboardPage() {
                     </div>
                     <p className="text-xs text-[var(--muted)] font-[family-name:var(--font-body)]">{doc.doc_type?.replace('_', ' ')}</p>
                     {doc.expiry_date && (
-                      <p className="text-xs mt-1 font-[family-name:var(--font-body)]"><DaysUntil date={doc.expiry_date} /></p>
+                      <p className="text-xs mt-1 font-[family-name:var(--font-body)]"><DaysUntil date={doc.expiry_date} now={loadedAt} /></p>
                     )}
                   </div>
                 ))}

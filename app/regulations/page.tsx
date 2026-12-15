@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useState, useMemo } from 'react'
+import { useEffect, useState, useMemo, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import Header from '@/components/Header'
+import NotSetUp from '@/components/NotSetUp'
 
 const USMap = dynamic(() => import('@/components/USMap'), { ssr: false })
 
@@ -30,14 +31,26 @@ export default function RegulationsPage() {
   const router = useRouter()
   const [states, setStates] = useState<StateItem[]>([])
   const [loading, setLoading] = useState(true)
+  const [notSetUp, setNotSetUp] = useState(false)
+  const [loadError, setLoadError] = useState(false)
   const [search, setSearch] = useState('')
 
   useEffect(() => {
     fetch('/api/states')
-      .then(r => r.json())
-      .then(data => { setStates(data); setLoading(false) })
-      .catch(() => setLoading(false))
+      .then(async r => {
+        if (r.status === 503) { setNotSetUp(true); return }
+        const data = await r.json()
+        if (!r.ok || !Array.isArray(data)) { setLoadError(true); return }
+        setStates(data)
+      })
+      .catch(() => setLoadError(true))
+      .finally(() => setLoading(false))
   }, [])
+
+  const handleStateClick = useCallback(
+    (abbr: string) => router.push(`/regulations/${abbr.toLowerCase()}`),
+    [router]
+  )
 
   const filtered = useMemo(() => {
     if (!search) return states
@@ -64,6 +77,17 @@ export default function RegulationsPage() {
           <div className="w-8 h-8 border-2 border-[var(--navy)] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
           <p className="text-[var(--slate)] font-[family-name:var(--font-body)]">Loading regulations map...</p>
         </div>
+      </div>
+    )
+  }
+
+  if (notSetUp || loadError) {
+    return (
+      <div className="min-h-screen bg-[var(--white)]">
+        <Header />
+        {notSetUp ? <NotSetUp what="The regulations map" /> : (
+          <p className="text-center py-16 text-[var(--slate)] font-[family-name:var(--font-body)]">The regulations map could not load. Please try again in a minute.</p>
+        )}
       </div>
     )
   }
@@ -106,7 +130,7 @@ export default function RegulationsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Map */}
           <div className="lg:col-span-2 bg-white rounded-lg border border-[var(--rule)] p-4">
-            <USMap states={states} onStateClick={(abbr) => router.push(`/regulations/${abbr.toLowerCase()}`)} />
+            <USMap states={states} onStateClick={handleStateClick} />
             {/* Legend */}
             <div className="flex flex-wrap gap-4 mt-4 justify-center text-xs text-[var(--slate)] font-[family-name:var(--font-mono)]">
               {[

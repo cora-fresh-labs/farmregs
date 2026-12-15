@@ -14,7 +14,7 @@ export default function Header() {
 
   const handleSignOut = async () => {
     const supabase = createSupabaseBrowser()
-    await supabase.auth.signOut()
+    if (supabase) await supabase.auth.signOut()
     window.location.href = '/'
   }
 

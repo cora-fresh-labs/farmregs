@@ -1,23 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import OpenAI from 'openai'
-import { createSupabaseServer } from '@/lib/supabase-server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { getSessionUser } from '@/lib/supabase-server'
+import { getSupabaseAdmin } from '@/lib/supabase'
 import type { State, Market } from '@/lib/supabase'
-
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! })
-
-// Pro-gate trigger patterns
-const GENERATION_TRIGGERS = [
-  /\bdraft\s+(my|a|the)\b/i,
-  /\bgenerate\s+(my|a|the)\b/i,
-  /\bpre-?fill\b/i,
-  /\bcreate\s+a\s+checklist\s+for\b/i,
-  /\bwrite\s+(my|a|the)\b/i,
-]
-
-function isGenerationRequest(message: string): boolean {
-  return GENERATION_TRIGGERS.some(pattern => pattern.test(message))
-}
+import { getOwnFarmProfile } from '@/lib/farm'
+import { getOpenAI, FAIRCHILD_MODEL } from '@/lib/openai'
+import { getOpenAIConfig } from '@/lib/env'
+import { errorResponse, notConfigured } from '@/lib/http'
+import { isGenerationRequest, gatedPreview, sanitizeChatMessages } from '@/lib/fairchild'
 
 function summarizeMarket(m: Market): string {
   const parts: string[] = [`### ${m.name} (${m.type || 'Market'}) — ${m.status}`]
@@ -64,36 +53,23 @@ function extractMarketKeywords(message: string): string[] {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServer()
-    const { data: { user } } = await supabase.auth.getUser()
-
+    const user = await getSessionUser()
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Get farm profile
-    let farmProfile = null
-    const { data: byUserId } = await supabaseAdmin
-      .from('farm_profiles')
-      .select('*')
-      .eq('user_id', user.id)
-      .maybeSingle()
+    // Fairchild needs OpenAI. Without a key, say so plainly instead of failing.
+    const openaiCfg = getOpenAIConfig()
+    if (!openaiCfg.ok) return notConfigured(openaiCfg.missing)
 
-    if (byUserId) {
-      farmProfile = byUserId
-    } else {
-      const { data: byEmail } = await supabaseAdmin
-        .from('farm_profiles')
-        .select('*')
-        .eq('email', user.email!)
-        .maybeSingle()
-      if (byEmail) {
-        await supabaseAdmin.from('farm_profiles').update({ user_id: user.id }).eq('id', byEmail.id)
-        farmProfile = byEmail
-      }
+    const supabaseAdmin = getSupabaseAdmin()
+    const farmProfile = await getOwnFarmProfile(user)
+
+    const body = await req.json().catch(() => ({}))
+    const messages = sanitizeChatMessages((body as { messages?: unknown }).messages)
+    if (messages.length === 0) {
+      return NextResponse.json({ error: 'messages required' }, { status: 400 })
     }
-
-    const { messages } = await req.json()
 
     const farmCountry = farmProfile?.country || 'US'
     const isAU = farmCountry === 'AU'
@@ -200,8 +176,8 @@ export async function POST(req: NextRequest) {
         return diff >= 0 && diff <= 60
       }).length
 
-      let docScore = Math.max(0, Math.min(100, 100 - expired * 15 - expiring * 8))
-      let alertScore = Math.max(0, Math.min(100, 100 - (alerts?.length || 0) * 5))
+      const docScore = Math.max(0, Math.min(100, 100 - expired * 15 - expiring * 8))
+      const alertScore = Math.max(0, Math.min(100, 100 - (alerts?.length || 0) * 5))
 
       let checklistScore = 100
       const items = checklistItems || []
@@ -344,8 +320,8 @@ Your rules:
 9. Use **bold** for emphasis. Use line breaks between paragraphs. Keep responses focused and direct.
 10. Always recommend consulting with a compliance professional for final determinations, but only mention this briefly at the end, not as the main focus.`
 
-    const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+    const completion = await getOpenAI().chat.completions.create({
+      model: FAIRCHILD_MODEL,
       messages: [
         { role: 'system', content: systemPrompt },
         ...messages.slice(-10),
@@ -354,14 +330,15 @@ Your rules:
       temperature: 0.4,
     })
 
-    const content = completion.choices[0].message.content || ''
+    const content = completion.choices[0]?.message?.content || ''
+    const isGated = isGenRequest && userPlan !== 'pro'
 
+    // Free plan: only a short preview of a drafted answer leaves the server.
     return NextResponse.json({
-      content,
-      is_gated: isGenRequest && userPlan === 'free',
+      content: isGated ? gatedPreview(content) : content,
+      is_gated: isGated,
     })
   } catch (err) {
-    console.error('Chat error:', err)
-    return NextResponse.json({ error: 'Chat failed' }, { status: 500 })
+    return errorResponse(err, 'chat', 'Chat failed')
   }
 }

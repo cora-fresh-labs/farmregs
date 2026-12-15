@@ -1,67 +1,40 @@
 import { NextResponse } from 'next/server'
-import { createSupabaseServer } from '@/lib/supabase-server'
-import { supabaseAdmin } from '@/lib/supabase'
-import { generateChecklist } from '@/lib/checklist-generator'
+import { getSessionUser } from '@/lib/supabase-server'
+import { getSupabaseAdmin } from '@/lib/supabase'
+import { getOwnFarmProfile } from '@/lib/farm'
+import { regenerateChecklist } from '@/lib/checklist-generator'
+import { errorResponse } from '@/lib/http'
 
 export async function POST() {
   try {
-    const supabase = await createSupabaseServer()
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getSessionUser()
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const { data: profile } = await supabaseAdmin
-      .from('farm_profiles')
-      .select('*')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
+    const profile = await getOwnFarmProfile(user)
     if (!profile || !profile.market_id) {
       return NextResponse.json({ error: 'Pin a market first' }, { status: 400 })
     }
 
-    const { data: market } = await supabaseAdmin
+    const admin = getSupabaseAdmin()
+    const { data: market } = await admin
       .from('fr_markets')
       .select('*')
       .eq('id', profile.market_id)
-      .single()
+      .maybeSingle()
 
-    if (!market) {
-      return NextResponse.json({ error: 'Market not found' }, { status: 404 })
-    }
+    if (!market) return NextResponse.json({ error: 'Market not found' }, { status: 404 })
 
-    // Delete old items
-    await supabaseAdmin
-      .from('fr_checklist_items')
-      .delete()
-      .eq('farm_id', profile.id)
+    const generated = await regenerateChecklist(admin, profile, market)
 
-    // Generate new items
-    const items = generateChecklist(market, profile)
-
-    if (items.length > 0) {
-      await supabaseAdmin
-        .from('fr_checklist_items')
-        .insert(items.map(item => ({
-          ...item,
-          farm_id: profile.id,
-          market_id: profile.market_id,
-        })))
-    }
-
-    // Fetch fresh items
-    const { data: freshItems } = await supabaseAdmin
+    const { data: freshItems } = await admin
       .from('fr_checklist_items')
       .select('*')
       .eq('farm_id', profile.id)
       .order('priority', { ascending: true })
       .order('section', { ascending: true })
 
-    return NextResponse.json({ items: freshItems || [], generated: items.length })
+    return NextResponse.json({ items: freshItems || [], generated })
   } catch (err) {
-    console.error('Checklist generate error:', err)
-    return NextResponse.json({ error: 'Failed to generate checklist' }, { status: 500 })
+    return errorResponse(err, 'checklist generate', 'Failed to generate checklist')
   }
 }

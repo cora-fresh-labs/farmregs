@@ -3,6 +3,8 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
 import type { FarmProfile, FarmDocument, FarmAlert } from '@/lib/supabase'
 
+export const FAIRCHILD_UNAVAILABLE = 'Fairchild is not available right now. Your dashboard, checklist and documents still work. Please try Fairchild again later.'
+
 type Message = {
   role: 'user' | 'assistant'
   content: string
@@ -191,11 +193,19 @@ export default function ChatWidget({ farmProfile, documents, alerts }: ChatWidge
           messages: newMessages.map(m => ({ role: m.role, content: m.content })),
         }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
+      let content: string
+      if (res.status === 503) {
+        content = FAIRCHILD_UNAVAILABLE
+      } else if (!res.ok) {
+        content = 'Sorry, I had trouble with that. Please try again.'
+      } else {
+        content = data.content || 'Sorry, I had trouble with that. Please try again.'
+      }
       setMessages(prev => [...prev, {
         role: 'assistant',
-        content: data.content || 'Sorry, I had trouble with that. Please try again.',
-        is_gated: data.is_gated || false,
+        content,
+        is_gated: res.ok ? data.is_gated || false : false,
       }])
     } catch {
       setMessages(prev => [...prev, { role: 'assistant', content: 'Sorry, there was an error. Please try again.' }])

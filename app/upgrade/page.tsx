@@ -51,7 +51,7 @@ export default function UpgradePage() {
             Coming Soon
           </button>
           <p className="text-xs text-[var(--muted)] font-[family-name:var(--font-body)] mt-3">
-            We're finalizing Pro. Join the waitlist to get early access.
+            We are finalizing Pro.
           </p>
         </div>
 

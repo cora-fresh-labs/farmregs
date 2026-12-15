@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
-  verifyCronAuth,
+  cronGuard,
   getCached,
   setCache,
   fetchWithTimeout,
@@ -63,7 +63,7 @@ async function fetchUSDAUpdates(): Promise<
 }
 
 export async function GET(req: NextRequest) {
-  const authErr = verifyCronAuth(req)
+  const authErr = cronGuard(req)
   if (authErr) return authErr
 
   // Check cache

@@ -104,6 +104,8 @@ const AGENCIES_AU = ['FSANZ', 'APVMA', 'DAFF', 'Fair Work', 'State DPI', 'AQIS /
 
 type View = 'signup' | 'signin' | 'check-email'
 
+const NOT_SET_UP = 'Sign-in is not set up yet on this site. Please try again later.'
+
 export default function LandingPage() {
   return (
     <Suspense>
@@ -152,7 +154,7 @@ function LandingContent() {
     if (searchParams.get('setup') === 'true') {
       setView('signup')
       const supabase = createSupabaseBrowser()
-      supabase.auth.getUser().then(({ data: { user } }) => {
+      supabase?.auth.getUser().then(({ data: { user } }) => {
         if (user?.email) {
           setForm(prev => ({ ...prev, email: user.email! }))
         }
@@ -168,7 +170,6 @@ function LandingContent() {
   }
 
   const farmTypes = country === 'AU' ? AU_FARM_TYPES : US_FARM_TYPES
-  const states = country === 'AU' ? AU_STATES : US_STATES
   const isAU = country === 'AU'
 
   const toggleType = (id: string) => {
@@ -187,6 +188,7 @@ function LandingContent() {
     setError('')
     try {
       const supabase = createSupabaseBrowser()
+      if (!supabase) { setError(NOT_SET_UP); return }
 
       // Check if already authenticated (Google OAuth setup flow)
       const { data: { user: existingUser } } = await supabase.auth.getUser()
@@ -194,9 +196,10 @@ function LandingContent() {
       const res = await fetch('/api/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, farm_type: selectedTypes, country, user_id: existingUser?.id }),
+        body: JSON.stringify({ ...form, farm_type: selectedTypes, country }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
+      if (res.status === 503) { setError(NOT_SET_UP); return }
       if (!res.ok) throw new Error(data.error || 'Signup failed')
 
       // If already authenticated via Google, go straight to dashboard
@@ -233,6 +236,7 @@ function LandingContent() {
     setError('')
     try {
       const supabase = createSupabaseBrowser()
+      if (!supabase) { setError(NOT_SET_UP); return }
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email: signInEmail,
         options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
@@ -261,6 +265,7 @@ function LandingContent() {
     setLoading(true)
     try {
       const supabase = createSupabaseBrowser()
+      if (!supabase) { setError(NOT_SET_UP); return }
       const { error: otpError } = await supabase.auth.signInWithOtp({
         email,
         options: { emailRedirectTo: `${window.location.origin}/auth/callback` },
@@ -276,6 +281,7 @@ function LandingContent() {
 
   const handleGoogleSignIn = async () => {
     const supabase = createSupabaseBrowser()
+    if (!supabase) { setError(NOT_SET_UP); return }
     await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: { redirectTo: `${window.location.origin}/auth/callback` },

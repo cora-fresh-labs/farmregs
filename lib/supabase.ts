@@ -1,16 +1,25 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
+import { getSupabaseAdminConfig } from './env'
+import { NotConfiguredError } from './http'
 
-const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY
+let cached: { url: string; key: string; client: SupabaseClient } | null = null
 
-if (!supabaseUrl || !supabaseServiceKey) {
-  throw new Error(
-    'Missing Supabase environment variables. Set NEXT_PUBLIC_SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY.'
-  )
+/**
+ * Server-side client with the Supabase secret key (bypasses row level security).
+ * Built on first use, never at import time. Throws NotConfiguredError when
+ * NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SECRET_KEY is missing.
+ */
+export function getSupabaseAdmin(): SupabaseClient {
+  const cfg = getSupabaseAdminConfig()
+  if (!cfg.ok) throw new NotConfiguredError(cfg.missing)
+  const { url, key } = cfg.value
+  if (cached && cached.url === url && cached.key === key) return cached.client
+  const client = createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  })
+  cached = { url, key, client }
+  return client
 }
-
-// Server-side client with service role (bypasses RLS)
-export const supabaseAdmin = createClient(supabaseUrl, supabaseServiceKey)
 
 export type FarmProfile = {
   id: string

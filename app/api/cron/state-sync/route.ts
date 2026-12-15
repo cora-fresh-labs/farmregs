@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
-  verifyCronAuth,
+  cronGuard,
   getCached,
   setCache,
   fetchWithTimeout,
@@ -8,7 +8,7 @@ import {
   insertRegulationUpdate,
   createAlertsForState,
 } from '@/lib/cron-helpers'
-import { supabaseAdmin } from '@/lib/supabase'
+import { getSupabaseAdmin } from '@/lib/supabase'
 
 const CACHE_KEY = 'state-sync'
 const CACHE_TTL = 7 * 24 * 60 * 60 * 1000 // 7 days (runs weekly)
@@ -62,7 +62,7 @@ async function fetchStateUpdates(): Promise<
 
 // Try to match a regulation to a specific state by looking for state names in the title/abstract
 async function matchState(title: string, abstract: string): Promise<string | null> {
-  const { data: states } = await supabaseAdmin
+  const { data: states } = await getSupabaseAdmin()
     .from('fr_states')
     .select('id, abbr, name')
 
@@ -76,7 +76,7 @@ async function matchState(title: string, abstract: string): Promise<string | nul
 }
 
 export async function GET(req: NextRequest) {
-  const authErr = verifyCronAuth(req)
+  const authErr = cronGuard(req)
   if (authErr) return authErr
 
   const cached = getCached<{ count: number }>(CACHE_KEY, CACHE_TTL)
@@ -108,7 +108,7 @@ export async function GET(req: NextRequest) {
 
     // Create alerts for farmers in the matched state
     if (stateId && (severity === 'critical' || severity === 'warning')) {
-      const { data: state } = await supabaseAdmin
+      const { data: state } = await getSupabaseAdmin()
         .from('fr_states')
         .select('abbr')
         .eq('id', stateId)
