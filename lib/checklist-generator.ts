@@ -203,3 +203,14 @@ export async function regenerateChecklist(
   }
   return items.length
 }
+
+const PRIORITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 }
+
+/** Database order on the text column puts "low" before "medium"; sort by real priority instead. */
+export function sortChecklistItems<T extends { priority?: string | null; section?: string | null }>(items: T[]): T[] {
+  return [...items].sort(
+    (a, b) =>
+      (PRIORITY_RANK[a.priority ?? ''] ?? 1) - (PRIORITY_RANK[b.priority ?? ''] ?? 1) ||
+      String(a.section ?? '').localeCompare(String(b.section ?? ''))
+  )
+}

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import {
   cronGuard,
+  federalRegisterBase,
   getCached,
   setCache,
   fetchWithTimeout,
@@ -29,7 +30,7 @@ async function fetchUSDAUpdates(): Promise<
 
   for (const term of SEARCH_TERMS) {
     try {
-      const url = `https://www.federalregister.gov/api/v1/documents.json?conditions%5Bterm%5D=${encodeURIComponent(term)}&conditions%5Bagencies%5D%5B%5D=agriculture-department&per_page=5&order=newest`
+      const url = `${federalRegisterBase()}/api/v1/documents.json?conditions%5Bterm%5D=${encodeURIComponent(term)}&conditions%5Bagencies%5D%5B%5D=agriculture-department&per_page=5&order=newest`
       const res = await fetchWithTimeout(url)
       if (!res.ok) continue
 

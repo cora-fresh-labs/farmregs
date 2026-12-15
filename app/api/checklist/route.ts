@@ -3,6 +3,7 @@ import { getSessionUser } from '@/lib/supabase-server'
 import { getSupabaseAdmin } from '@/lib/supabase'
 import { getOwnFarmProfile } from '@/lib/farm'
 import { errorResponse } from '@/lib/http'
+import { sortChecklistItems } from '@/lib/checklist-generator'
 
 // GET: checklist items for the signed-in user's own farm
 export async function GET() {
@@ -20,7 +21,7 @@ export async function GET() {
       .order('priority', { ascending: true })
       .order('section', { ascending: true })
 
-    return NextResponse.json({ items: items || [] })
+    return NextResponse.json({ items: sortChecklistItems(items || []) })
   } catch (err) {
     return errorResponse(err, 'checklist GET', 'Failed to fetch checklist')
   }

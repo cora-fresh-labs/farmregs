@@ -466,8 +466,9 @@ function LandingContent() {
 
                 <form onSubmit={handleSignIn} className="space-y-5">
                   <div>
-                    <label className={labelClass}>Email</label>
+                    <label htmlFor="signin-email" className={labelClass}>Email</label>
                     <input
+                        id="signin-email"
                       type="email"
                       placeholder="john@myfarm.com"
                       value={signInEmail}
@@ -546,9 +547,10 @@ function LandingContent() {
 
                   {/* State */}
                   <div>
-                    <label className={labelClass}>{isAU ? 'State / Territory' : 'State'} *</label>
+                    <label htmlFor="signup-state" className={labelClass}>{isAU ? 'State / Territory' : 'State'} *</label>
                     <div className="relative">
                       <select
+                        id="signup-state"
                         value={form.state}
                         onChange={e => setForm(prev => ({ ...prev, state: e.target.value }))}
                         className={`${inputClass} appearance-none pr-10`}
@@ -568,8 +570,9 @@ function LandingContent() {
                   {/* Farm Name + Name */}
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className={labelClass}>Farm Name *</label>
+                      <label htmlFor="signup-farm-name" className={labelClass}>Farm Name *</label>
                       <input
+                        id="signup-farm-name"
                         type="text"
                         placeholder={isAU ? 'Outback Station' : 'Sunshine Farms'}
                         value={form.farm_name}
@@ -578,8 +581,9 @@ function LandingContent() {
                       />
                     </div>
                     <div>
-                      <label className={labelClass}>Your Name</label>
+                      <label htmlFor="signup-name" className={labelClass}>Your Name</label>
                       <input
+                        id="signup-name"
                         type="text"
                         placeholder="John Smith"
                         value={form.name}
@@ -592,8 +596,9 @@ function LandingContent() {
                   {/* Email + Acreage */}
                   <div className="grid grid-cols-2 gap-3">
                     <div>
-                      <label className={labelClass}>Email *</label>
+                      <label htmlFor="signup-email" className={labelClass}>Email *</label>
                       <input
+                        id="signup-email"
                         type="email"
                         placeholder="john@myfarm.com"
                         value={form.email}
@@ -602,8 +607,9 @@ function LandingContent() {
                       />
                     </div>
                     <div>
-                      <label className={labelClass}>{isAU ? 'Hectares' : 'Acreage'}</label>
+                      <label htmlFor="signup-acreage" className={labelClass}>{isAU ? 'Hectares' : 'Acreage'}</label>
                       <input
+                        id="signup-acreage"
                         type="number"
                         placeholder={isAU ? '100' : '250'}
                         value={form.acreage}

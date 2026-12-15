@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { getSessionUser } from '@/lib/supabase-server'
 import { getSupabaseAdmin } from '@/lib/supabase'
 import { getOwnFarmProfile } from '@/lib/farm'
-import { regenerateChecklist } from '@/lib/checklist-generator'
+import { regenerateChecklist, sortChecklistItems } from '@/lib/checklist-generator'
 import { errorResponse } from '@/lib/http'
 
 export async function POST() {
@@ -33,7 +33,7 @@ export async function POST() {
       .order('priority', { ascending: true })
       .order('section', { ascending: true })
 
-    return NextResponse.json({ items: freshItems || [], generated })
+    return NextResponse.json({ items: sortChecklistItems(freshItems || []), generated })
   } catch (err) {
     return errorResponse(err, 'checklist generate', 'Failed to generate checklist')
   }

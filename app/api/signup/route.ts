@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { getSupabaseAdmin } from '@/lib/supabase'
 import { getSessionUser } from '@/lib/supabase-server'
 import { errorResponse } from '@/lib/http'
+import { escapeLike } from '@/lib/farm'
 
 function str(v: unknown, max: number): string | null {
   if (typeof v !== 'string') return null
@@ -14,7 +15,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json().catch(() => ({}))
-    const email = str(body.email, 254)
+    const email = str(body.email, 254)?.toLowerCase() ?? null
     const farm_name = str(body.farm_name, 200)
     const name = str(body.name, 200)
     const state = str(body.state, 64)
@@ -33,12 +34,13 @@ export async function POST(req: NextRequest) {
 
     // user_id only ever comes from the session cookie, never from the body.
     const user = await getSessionUser()
-    const sessionOwnsEmail = !!user && !!email && user.email?.toLowerCase() === email.toLowerCase()
+    const sessionOwnsEmail = !!user && !!email && user.email?.toLowerCase() === email
 
     const { data: existing } = await admin
       .from('farm_profiles')
       .select('id, email, user_id')
-      .eq('email', email)
+      .ilike('email', escapeLike(email))
+      .limit(1)
       .maybeSingle()
 
     if (existing) {

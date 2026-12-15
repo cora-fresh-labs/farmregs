@@ -65,6 +65,17 @@ export function setCache<T>(key: string, data: T): void {
   cache.set(key, { data, ts: Date.now() })
 }
 
+// --- Federal Register ---
+
+/**
+ * Base URL for the Federal Register API. Local test runs point this at the
+ * fake server (FEDERAL_REGISTER_API_BASE) so no live call is made.
+ */
+export function federalRegisterBase(env: Record<string, string | undefined> = process.env): string {
+  const v = env.FEDERAL_REGISTER_API_BASE?.trim()
+  return (v || 'https://www.federalregister.gov').replace(/\/+$/, '')
+}
+
 // --- Fetch with Timeout ---
 
 export async function fetchWithTimeout(url: string, timeoutMs = 10000): Promise<Response> {

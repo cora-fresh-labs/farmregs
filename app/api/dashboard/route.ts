@@ -3,6 +3,7 @@ import { getSessionUser } from '@/lib/supabase-server'
 import { getSupabaseAdmin } from '@/lib/supabase'
 import { getOwnFarmProfile } from '@/lib/farm'
 import { errorResponse } from '@/lib/http'
+import { sortChecklistItems } from '@/lib/checklist-generator'
 
 export async function GET() {
   try {
@@ -73,7 +74,7 @@ export async function GET() {
         .eq('farm_id', profile.id)
         .order('priority', { ascending: true })
         .order('section', { ascending: true })
-      checklistItems = items
+      checklistItems = items ? sortChecklistItems(items) : items
     }
 
     return NextResponse.json({

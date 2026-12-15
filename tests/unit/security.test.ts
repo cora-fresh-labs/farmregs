@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { safeNextPath } from '@/lib/redirect'
+import { safeNextPath, requestOrigin } from '@/lib/redirect'
 import { sanitizeChatMessages, gatedPreview, isGenerationRequest } from '@/lib/fairchild'
 
 describe('safeNextPath', () => {
@@ -38,5 +38,20 @@ describe('Fairchild helpers', () => {
   it('detects drafting requests', () => {
     expect(isGenerationRequest('Can you draft my food safety plan?')).toBe(true)
     expect(isGenerationRequest('Am I FSMA compliant?')).toBe(false)
+  })
+})
+
+describe('requestOrigin', () => {
+  it('uses the Host header the browser sent', () => {
+    const r = new Request('http://localhost:3417/auth/callback', { headers: { host: '127.0.0.1:3417' } })
+    expect(requestOrigin(r)).toBe('http://127.0.0.1:3417')
+  })
+  it('honours x-forwarded-proto and host behind a proxy', () => {
+    const r = new Request('http://internal/auth/callback', { headers: { host: 'internal', 'x-forwarded-host': 'farmregs.com', 'x-forwarded-proto': 'https' } })
+    expect(requestOrigin(r)).toBe('https://farmregs.com')
+  })
+  it('ignores a malformed host', () => {
+    const r = new Request('http://localhost:3417/x', { headers: { host: 'evil.example/@x' } })
+    expect(requestOrigin(r)).toBe('http://localhost:3417')
   })
 })
