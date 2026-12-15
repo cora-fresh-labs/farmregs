@@ -209,7 +209,7 @@ const server = http.createServer(async (req, res) => {
           abstract: 'Test data: fake abstract from the local stand-in. Not a real notice.',
           html_url: `https://example.com/test-data/federal-register/${encodeURIComponent(term)}`,
           publication_date: today,
-          effective_on: null,
+          effective_on: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
           document_number: `TEST-${encodeURIComponent(term)}`,
           agencies: [{ name: 'Test data agency' }],
         }],

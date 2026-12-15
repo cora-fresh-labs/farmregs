@@ -1,4 +1,4 @@
-import { test, expect, resetFake, rows, newFarmer, signUp, signUpAndSignIn, shot, FAKE_STRIPE } from './helpers'
+import { test, expect, resetFake, rows, newFarmer, signUp, signUpAndSignIn, shot, FAKE_STRIPE, FAKE_SUPABASE } from './helpers'
 
 test.beforeEach(async ({ request }) => {
   await resetFake(request)
@@ -94,4 +94,41 @@ test('f. upgrade page shows prices from config and checkout returns a mock Strip
   expect(last).toMatchObject({ mode: 'subscription', line_items_price: 'price_local_test_monthly' })
   expect(last.client_reference_id).toBeTruthy()
   expect(last.metadata.farm_profile_id).toBe(last.client_reference_id)
+})
+
+test('g. what changed: list, filters, links and RSS', async ({ page, request }) => {
+  await page.goto('/regulations')
+  await page.getByRole('link', { name: 'Changes', exact: true }).click()
+  await page.waitForURL('**/changes')
+  await expect(page.getByRole('heading', { level: 1, name: 'What changed' })).toBeVisible()
+  const items = page.getByTestId('change-item')
+  await expect(items).toHaveCount(20)
+  await expect(items.first()).toContainText('Test data: sample FDA change number 1')
+  await expect(items.first()).toContainText('AI-written summary, check the source.')
+  await expect(page.getByRole('link', { name: 'Older changes' })).toBeVisible()
+  await shot(page, '09-changes-list')
+
+  await page.getByLabel('State').selectOption('CA')
+  await page.getByLabel('Severity').selectOption('critical')
+  await page.getByRole('button', { name: 'Filter' }).click()
+  await page.waitForURL(/state=CA/)
+  await expect(items).toHaveCount(2)
+  await expect(page.getByRole('link', { name: 'Test data: Sacramento County' })).toBeVisible()
+  await shot(page, '10-changes-filtered')
+  await page.getByRole('link', { name: 'Test data: Sacramento County' }).click()
+  await page.waitForURL('**/regulations/ca/sacramento-county')
+
+  const rss = await request.get('/changes/rss.xml')
+  expect(rss.headers()['content-type']).toContain('application/rss+xml')
+  expect((await rss.text()).match(/<item>/g)).toHaveLength(20)
+})
+
+test('h. what changed: honest empty state from vercel.json', async ({ page, request }) => {
+  await request.delete(`${FAKE_SUPABASE}/__test/rows/fr_regulation_updates`)
+  await page.goto('/changes')
+  const empty = page.getByTestId('changes-empty')
+  await expect(empty).toContainText('No changes recorded yet.')
+  await expect(empty).toContainText('USDA daily at 06:00 UTC')
+  await expect(empty).toContainText('state Mondays at 09:00 UTC')
+  await shot(page, '11-changes-empty')
 })

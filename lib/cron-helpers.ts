@@ -1,6 +1,5 @@
 import { NextResponse } from 'next/server'
 import { timingSafeEqual } from 'node:crypto'
-import { getSupabaseAdmin } from './supabase'
 import { getOpenAI, FAIRCHILD_MODEL } from './openai'
 import { getOpenAIConfig, getSupabaseAdminConfig, missingFrom } from './env'
 import { notConfigured } from './http'
@@ -90,6 +89,9 @@ export async function fetchWithTimeout(url: string, timeoutMs = 10000): Promise<
 
 // --- AI Summarization ---
 
+const SEVERITIES = ['critical', 'warning', 'info']
+const CHANGE_TYPES = ['new_rule', 'amendment', 'repeal', 'deadline', 'guidance']
+
 export async function summarizeChange(title: string, rawText: string): Promise<{
   summary: string
   severity: string
@@ -119,62 +121,11 @@ Return ONLY valid JSON, no markdown.`,
   try {
     const parsed = JSON.parse(completion.choices[0].message.content || '{}')
     return {
-      summary: parsed.summary || title,
-      severity: parsed.severity || 'info',
-      change_type: parsed.change_type || 'guidance',
+      summary: typeof parsed.summary === 'string' && parsed.summary.trim() ? parsed.summary.trim().slice(0, 1000) : title,
+      severity: SEVERITIES.includes(parsed.severity) ? parsed.severity : 'info',
+      change_type: CHANGE_TYPES.includes(parsed.change_type) ? parsed.change_type : 'guidance',
     }
   } catch {
     return { summary: title, severity: 'info', change_type: 'guidance' }
   }
-}
-
-// --- Insert Regulation Update ---
-
-export async function insertRegulationUpdate(update: {
-  state_id?: string | null
-  market_id?: string | null
-  source: string
-  title: string
-  summary: string
-  change_type: string
-  severity: string
-  source_url?: string | null
-  effective_date?: string | null
-}): Promise<void> {
-  const { error } = await getSupabaseAdmin().from('fr_regulation_updates').insert([update])
-  if (error) {
-    console.error('Failed to insert regulation update:', error.message)
-  }
-}
-
-// --- Create Alert for Affected Farmers ---
-
-export async function createAlertsForState(
-  stateAbbr: string,
-  title: string,
-  description: string,
-  severity: string,
-): Promise<number> {
-  // Find farms in this state
-  const admin = getSupabaseAdmin()
-  const { data: farms } = await admin
-    .from('farm_profiles')
-    .select('id')
-    .eq('state', stateAbbr)
-
-  if (!farms || farms.length === 0) return 0
-
-  const alerts = farms.map(f => ({
-    farm_id: f.id,
-    alert_type: 'regulation_change',
-    title,
-    description,
-    action_required: severity === 'critical' ? 'Review immediately' : 'Review when convenient',
-    status: 'active',
-  }))
-
-  const { error } = await admin.from('farm_alerts').insert(alerts)
-  if (error) console.error('Failed to create alerts:', error.message)
-
-  return alerts.length
 }

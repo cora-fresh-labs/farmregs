@@ -27,6 +27,7 @@ export default function Header() {
         </Link>
         <nav className="flex items-center gap-4 text-sm font-[family-name:var(--font-body)]">
           <Link href="/regulations" className={isActive('/regulations')}>Regulations</Link>
+          <Link href="/changes" className={isActive('/changes')}>Changes</Link>
           {user && (
             <>
               <Link href="/dashboard" className={isActive('/dashboard')}>Dashboard</Link>
