@@ -26,10 +26,11 @@ export const PRICING = {
 } as const
 
 /** What Pro unlocks today. Each line must match a check in the code (see lib/fairchild.ts). */
-export const PRO_FEATURES = [
+export const PRO_ADDS = [
   'Fairchild writes the full draft when you ask it to draft, write, generate or pre-fill something, such as a food safety plan or a permit renewal. On the free plan you see the first 3 lines.',
-  'Everything in the free plan.',
 ] as const
+
+export const PRO_FEATURES = [...PRO_ADDS, 'Everything in the free plan.'] as const
 
 /** What the free plan includes today. */
 export const FREE_FEATURES = [

@@ -22,6 +22,7 @@ export const ALL_ENV = [
   'STRIPE_API_BASE',
   'FARMREGS_PRICE_MONTHLY',
   'FARMREGS_PRICE_YEARLY',
+  'NEXT_PUBLIC_CONTACT_EMAIL',
 ]
 
 export function clearEnv(): void {

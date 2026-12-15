@@ -43,7 +43,7 @@ export function generateChecklist(market: MarketData, farm: FarmData): Checklist
     } else if (status.includes('exempt') || status.includes('qualified')) {
       items.push({
         section: 'fsma',
-        title: 'FSMA: Qualified Exempt — maintain records',
+        title: 'FSMA: Qualified exempt, keep records',
         description: String(market.fsma.details || 'Keep documentation proving qualified exemption status. Must maintain records.'),
         priority: 'medium',
       })
@@ -91,7 +91,7 @@ export function generateChecklist(market: MarketData, farm: FarmData): Checklist
     })
   }
 
-  // Organic — only if farmer is organic
+  // Organic: only if farmer is organic
   const isOrganic = farm.farm_type?.includes('organic')
   if (market.organic && isOrganic) {
     const required = market.organic.required
@@ -148,7 +148,7 @@ export function generateChecklist(market: MarketData, farm: FarmData): Checklist
     const exempt = market.tax.salesTaxExempt
     items.push({
       section: 'tax',
-      title: exempt ? 'Sales Tax: Exempt' : 'Sales Tax: May apply — verify',
+      title: exempt ? 'Sales Tax: Exempt' : 'Sales Tax: May apply, check',
       description: String(market.tax.details || 'Check local sales tax requirements for farm products.'),
       priority: exempt ? 'low' : 'medium',
     })

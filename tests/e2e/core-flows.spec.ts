@@ -132,3 +132,25 @@ test('h. what changed: honest empty state from vercel.json', async ({ page, requ
   await expect(empty).toContainText('state Mondays at 09:00 UTC')
   await shot(page, '11-changes-empty')
 })
+
+test('i. landing page on a 390px phone: plain copy, free and Pro, links to changes and privacy', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Know which rules apply to')
+  await expect(page.getByText('FarmRegs Pro adds, for $15 a month or $99 a year')).toBeVisible()
+  await expect(page.getByRole('button', { name: /get my compliance dashboard/i })).toBeVisible()
+  for (const claim of ['50+', 'All 50', 'Regulations tracked', 'by text or voice', '90/60/30', 'Instant notifications', 'expires in 10 minutes']) {
+    await expect(page.getByText(claim, { exact: false })).toHaveCount(0)
+  }
+  const width = await page.evaluate(() => document.documentElement.scrollWidth)
+  expect(width).toBeLessThanOrEqual(390)
+  await shot(page, '12-landing-mobile-390')
+
+  await page.getByRole('navigation', { name: 'Footer' }).getByRole('link', { name: 'Privacy' }).click()
+  await page.waitForURL('**/privacy')
+  await expect(page.getByRole('heading', { level: 1, name: 'Privacy' })).toBeVisible()
+  await expect(page.getByText('We do not sell your data.')).toBeVisible()
+  // NEXT_PUBLIC_CONTACT_EMAIL is unset in local runs, so no contact section.
+  await expect(page.getByTestId('privacy-contact')).toHaveCount(0)
+  await shot(page, '13-privacy-mobile-390')
+})

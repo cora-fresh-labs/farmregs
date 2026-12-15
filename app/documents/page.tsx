@@ -99,7 +99,7 @@ export default function DocumentsPage() {
         <div className="flex items-center justify-between mb-8">
           <div>
             <h1 className="font-[family-name:var(--font-heading)] text-2xl font-semibold text-[var(--navy)]">Document Vault</h1>
-            <p className="text-[var(--slate)] font-[family-name:var(--font-body)] mt-1">{profile?.farm_name} — track all certifications, permits, and licenses</p>
+            <p className="text-[var(--slate)] font-[family-name:var(--font-body)] mt-1">{profile?.farm_name}: your certifications, permits and licences</p>
           </div>
           <button
             onClick={() => setShowForm(true)}
