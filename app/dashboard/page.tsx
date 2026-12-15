@@ -87,6 +87,22 @@ export default function DashboardPage() {
   const [notSetUp, setNotSetUp] = useState(false)
   const [loadedAt] = useState(() => Date.now())
   const [digestStatus, setDigestStatus] = useState('')
+  const [billingStatus, setBillingStatus] = useState('')
+
+  async function openBillingPortal() {
+    setBillingStatus('Opening...')
+    try {
+      const res = await fetch('/api/billing/portal', { method: 'POST' })
+      const body = await res.json().catch(() => ({}))
+      if (res.ok && typeof body.url === 'string') {
+        window.location.assign(body.url)
+        return
+      }
+      setBillingStatus(res.status === 503 ? 'Billing is not switched on yet.' : 'Could not open billing. Please try again later.')
+    } catch {
+      setBillingStatus('Could not open billing. Please try again later.')
+    }
+  }
 
   async function sendDigest() {
     setDigestStatus('Sending...')
@@ -287,7 +303,7 @@ export default function DashboardPage() {
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
                   </div>
-                  <p className="font-[family-name:var(--font-body)]">No active alerts — your farm looks compliant!</p>
+                  <p className="font-[family-name:var(--font-body)]">No active alerts right now.</p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -410,6 +426,21 @@ export default function DashboardPage() {
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></svg>
                   Send compliance digest
                 </button>
+                {profile.plan === 'pro' ? (
+                  <button
+                    onClick={openBillingPortal}
+                    className="flex items-center gap-2 text-sm text-[var(--ocean)] hover:underline font-[family-name:var(--font-body)]"
+                  >
+                    Manage billing
+                  </button>
+                ) : (
+                  <Link href="/upgrade" className="flex items-center gap-2 text-sm text-[var(--ocean)] hover:underline font-[family-name:var(--font-body)]">
+                    See FarmRegs Pro
+                  </Link>
+                )}
+                {billingStatus && (
+                  <p role="status" className="text-xs text-[var(--slate)] font-[family-name:var(--font-body)]">{billingStatus}</p>
+                )}
                 {digestStatus && (
                   <p role="status" className="text-xs text-[var(--slate)] font-[family-name:var(--font-body)]">{digestStatus}</p>
                 )}

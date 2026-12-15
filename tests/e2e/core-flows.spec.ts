@@ -1,4 +1,4 @@
-import { test, expect, resetFake, rows, newFarmer, signUp, signUpAndSignIn, shot } from './helpers'
+import { test, expect, resetFake, rows, newFarmer, signUp, signUpAndSignIn, shot, FAKE_STRIPE } from './helpers'
 
 test.beforeEach(async ({ request }) => {
   await resetFake(request)
@@ -69,4 +69,29 @@ test('e. checklist: pin a market, tick an item, reload, tick persists', async ({
 
   const items = await rows(request, 'fr_checklist_items')
   expect(items.filter(i => i.is_checked).length).toBe(1)
+})
+
+test('f. upgrade page shows prices from config and checkout returns a mock Stripe URL', async ({ page, request }) => {
+  await signUpAndSignIn(page, request, 'upgrade')
+  await page.goto('/upgrade')
+  await expect(page.getByTestId('price-monthly')).toContainText('$15')
+  await expect(page.getByTestId('price-yearly')).toContainText('$99')
+  await expect(page.getByTestId('yearly-saving')).toContainText('Saves $81')
+  await expect(page.getByTestId('why-this-price')).toContainText('Forrager costs $97 a year')
+  await expect(page.getByText('$49')).toHaveCount(0)
+  await expect(page.getByText(/coming soon/i)).toHaveCount(0)
+  await shot(page, '07-upgrade-billing-on')
+
+  const posted = page.waitForResponse(r => r.url().endsWith('/api/billing/checkout'))
+  await page.getByRole('button', { name: 'Pay $15 a month' }).click()
+  expect((await posted).status()).toBe(200)
+  // The page follows the URL the route returned: the fake Stripe checkout page.
+  await page.waitForURL(/^http:\/\/127\.0\.0\.1:54419\/mock-checkout\/cs_test_/)
+  await expect(page.getByRole('heading', { name: /Test data: mock Stripe checkout/ })).toBeVisible()
+
+  const sessions = await (await request.get(`${FAKE_STRIPE}/__test/sessions`)).json()
+  const last = sessions[sessions.length - 1]
+  expect(last).toMatchObject({ mode: 'subscription', line_items_price: 'price_local_test_monthly' })
+  expect(last.client_reference_id).toBeTruthy()
+  expect(last.metadata.farm_profile_id).toBe(last.client_reference_id)
 })

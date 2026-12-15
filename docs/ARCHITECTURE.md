@@ -12,7 +12,7 @@ Next.js 16 (App Router, Turbopack), React 19, Tailwind 4, Supabase (Postgres + A
 | `/regulations/[state]/[market]` | app/regulations/[state]/[market]/page.tsx | no (pin button only when signed in) | `GET /api/markets/[id]`, `POST /api/profile/pin-market` |
 | `/dashboard` | app/dashboard/page.tsx | yes (middleware redirect) | `GET /api/dashboard`, checklist, Fairchild chat widget |
 | `/documents` | app/documents/page.tsx | yes (middleware redirect) | `GET /api/dashboard`, `POST /api/documents` |
-| `/upgrade` | app/upgrade/page.tsx | no | static, showed "$49 /month" and a disabled "Coming Soon" button |
+| `/upgrade` | app/upgrade/page.tsx | no | server-rendered from lib/pricing.ts (Phase 3). Before Phase 3 it showed an old monthly price and a disabled placeholder button |
 | `/auth/callback` | app/auth/callback/route.ts | n/a | exchanges the magic link or Google code for a session |
 
 ## API routes

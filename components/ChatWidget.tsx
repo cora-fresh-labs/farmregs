@@ -9,6 +9,7 @@ type Message = {
   role: 'user' | 'assistant'
   content: string
   is_gated?: boolean
+  upgrade_label?: string
 }
 
 type ChatWidgetProps = {
@@ -90,20 +91,20 @@ function buildGreeting(profile: FarmProfile | null, documents?: FarmDocument[], 
   if (expiredDocs.length > 0) {
     const doc = expiredDocs[0]
     const days = Math.abs(Math.ceil((new Date(doc.expiry_date!).getTime() - today.getTime()) / 86400000))
-    return `I'm Fairchild, your compliance advisor for ${farmName}. Your **${doc.doc_name}** expired ${days} days ago — this needs immediate attention. What do you want to tackle first?`
+    return `I'm Fairchild, your compliance advisor for ${farmName}. Your **${doc.doc_name}** expired ${days} days ago. This needs attention now. What do you want to tackle first?`
   }
 
   if (expiringDocs.length > 0) {
     const doc = expiringDocs[0]
     const days = Math.ceil((new Date(doc.expiry_date!).getTime() - today.getTime()) / 86400000)
-    return `I'm Fairchild, your compliance advisor for ${farmName}. Your **${doc.doc_name}** expires in ${days} days — let's get the renewal started. What do you want to tackle first?`
+    return `I'm Fairchild, your compliance advisor for ${farmName}. Your **${doc.doc_name}** expires in ${days} days. Let's get the renewal started. What do you want to tackle first?`
   }
 
   if (unreadAlerts.length > 0) {
     return `I'm Fairchild, your compliance advisor for ${farmName}. You have ${unreadAlerts.length} unread compliance alert${unreadAlerts.length > 1 ? 's' : ''} that need${unreadAlerts.length === 1 ? 's' : ''} review. What do you want to tackle first?`
   }
 
-  return `I'm Fairchild, your compliance advisor for ${farmName}. Everything looks current — no urgent actions needed. Ask me anything about your regulatory requirements in ${profile.state || 'your state'}.`
+  return `I'm Fairchild, your compliance advisor for ${farmName}. Nothing looks urgent right now. Ask me anything about your regulatory requirements in ${profile.state || 'your state'}.`
 }
 
 function buildChips(profile: FarmProfile | null, documents?: FarmDocument[], alerts?: FarmAlert[]): string[] {
@@ -123,7 +124,7 @@ function buildChips(profile: FarmProfile | null, documents?: FarmDocument[], ale
   if (expiringDocs.length > 0) {
     const doc = expiringDocs[0]
     const days = Math.ceil((new Date(doc.expiry_date!).getTime() - today.getTime()) / 86400000)
-    chips.push(`${doc.doc_name} expires in ${days} days — what do I do?`)
+    chips.push(`${doc.doc_name} expires in ${days} days. What do I do?`)
   }
 
   // Expired documents
@@ -132,7 +133,7 @@ function buildChips(profile: FarmProfile | null, documents?: FarmDocument[], ale
     return new Date(d.expiry_date) < today
   })
   if (expiredDocs.length > 0 && chips.length < 2) {
-    chips.push(`My ${expiredDocs[0].doc_name} is expired — what now?`)
+    chips.push(`My ${expiredDocs[0].doc_name} is expired. What now?`)
   }
 
   // Unread alerts
@@ -206,6 +207,7 @@ export default function ChatWidget({ farmProfile, documents, alerts }: ChatWidge
         role: 'assistant',
         content,
         is_gated: res.ok ? data.is_gated || false : false,
+        upgrade_label: res.ok && typeof data.upgrade_label === 'string' ? data.upgrade_label : undefined,
       }])
     } catch {
       setMessages(prev => [...prev, { role: 'assistant', content: 'Sorry, there was an error. Please try again.' }])
@@ -249,7 +251,7 @@ export default function ChatWidget({ farmProfile, documents, alerts }: ChatWidge
                   }`}>
                     {msg.role === 'assistant' ? (
                       msg.is_gated ? (
-                        <GatedMessage content={msg.content} />
+                        <GatedMessage content={msg.content} upgradeLabel={msg.upgrade_label} />
                       ) : (
                         <div className="fairchild-msg">{renderMarkdown(msg.content)}</div>
                       )
@@ -309,7 +311,7 @@ export default function ChatWidget({ farmProfile, documents, alerts }: ChatWidge
         </div>
       )}
 
-      {/* Trigger Button — pill */}
+      {/* Trigger button: pill */}
       <button
         onClick={() => setOpen(prev => !prev)}
         className="fixed bottom-6 right-6 bg-[var(--navy)] text-white rounded-full px-5 py-3 flex items-center gap-2.5 shadow-lg hover:bg-[var(--navy-deep)] transition-all z-50 font-[family-name:var(--font-body)] text-sm font-medium"
@@ -336,7 +338,7 @@ export default function ChatWidget({ farmProfile, documents, alerts }: ChatWidge
   )
 }
 
-function GatedMessage({ content }: { content: string }) {
+function GatedMessage({ content, upgradeLabel }: { content: string; upgradeLabel?: string }) {
   const lines = content.split('\n')
   const previewLines = lines.slice(0, 3).join('\n')
 
@@ -352,7 +354,7 @@ function GatedMessage({ content }: { content: string }) {
             Fairchild can draft this for you.
           </p>
           <p className="text-xs text-[var(--muted)] font-[family-name:var(--font-body)] mb-3">
-            Upgrade to FarmRegs Pro — $49/month
+            {upgradeLabel || 'Upgrade to FarmRegs Pro'}
           </p>
           <a
             href="/upgrade"
