@@ -1,35 +1,25 @@
 import { NextRequest, NextResponse } from 'next/server'
-import OpenAI from 'openai'
-import { createSupabaseServer } from '@/lib/supabase-server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { getSessionUser } from '@/lib/supabase-server'
+import { getSupabaseAdmin } from '@/lib/supabase'
 import type { State, Market } from '@/lib/supabase'
-
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! })
-
-// Pro-gate trigger patterns
-const GENERATION_TRIGGERS = [
-  /\bdraft\s+(my|a|the)\b/i,
-  /\bgenerate\s+(my|a|the)\b/i,
-  /\bpre-?fill\b/i,
-  /\bcreate\s+a\s+checklist\s+for\b/i,
-  /\bwrite\s+(my|a|the)\b/i,
-]
-
-function isGenerationRequest(message: string): boolean {
-  return GENERATION_TRIGGERS.some(pattern => pattern.test(message))
-}
+import { getOwnFarmProfile } from '@/lib/farm'
+import { getOpenAI, FAIRCHILD_MODEL } from '@/lib/openai'
+import { getOpenAIConfig } from '@/lib/env'
+import { errorResponse, notConfigured } from '@/lib/http'
+import { isGenerationRequest, gatedPreview, sanitizeChatMessages } from '@/lib/fairchild'
+import { getDisplayPrices } from '@/lib/pricing'
 
 function summarizeMarket(m: Market): string {
-  const parts: string[] = [`### ${m.name} (${m.type || 'Market'}) — ${m.status}`]
+  const parts: string[] = [`### ${m.name} (${m.type || 'Market'}): ${m.status}`]
 
-  if (m.fsma) parts.push(`- FSMA: ${(m.fsma as Record<string, unknown>).status || 'N/A'} — ${(m.fsma as Record<string, unknown>).details || ''}`)
+  if (m.fsma) parts.push(`- FSMA: ${(m.fsma as Record<string, unknown>).status || 'N/A'} | ${(m.fsma as Record<string, unknown>).details || ''}`)
   if (m.cottage_food) {
     const cf = m.cottage_food as Record<string, unknown>
-    parts.push(`- Cottage Food: ${cf.allowed ? 'Allowed' : 'Not allowed'}, cap: ${cf.revenueCap || 'N/A'} — ${cf.details || ''}`)
+    parts.push(`- Cottage Food: ${cf.allowed ? 'Allowed' : 'Not allowed'}, cap: ${cf.revenueCap || 'N/A'} | ${cf.details || ''}`)
   }
   if (m.permits) {
     const p = m.permits as Record<string, unknown>
-    parts.push(`- Permits: ${Array.isArray(p.types) ? p.types.join(', ') : 'See details'} — ${p.details || ''}`)
+    parts.push(`- Permits: ${Array.isArray(p.types) ? p.types.join(', ') : 'See details'} | ${p.details || ''}`)
   }
   if (m.organic) {
     const o = m.organic as Record<string, unknown>
@@ -49,7 +39,7 @@ function summarizeMarket(m: Market): string {
   }
   if (m.tax) {
     const t = m.tax as Record<string, unknown>
-    parts.push(`- Tax: Sales tax exempt: ${t.salesTaxExempt ? 'Yes' : 'No'} — ${t.details || ''}`)
+    parts.push(`- Tax: Sales tax exempt: ${t.salesTaxExempt ? 'Yes' : 'No'} | ${t.details || ''}`)
   }
 
   return parts.join('\n')
@@ -64,36 +54,23 @@ function extractMarketKeywords(message: string): string[] {
 
 export async function POST(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServer()
-    const { data: { user } } = await supabase.auth.getUser()
-
+    const user = await getSessionUser()
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    // Get farm profile
-    let farmProfile = null
-    const { data: byUserId } = await supabaseAdmin
-      .from('farm_profiles')
-      .select('*')
-      .eq('user_id', user.id)
-      .maybeSingle()
+    // Fairchild needs OpenAI. Without a key, say so plainly instead of failing.
+    const openaiCfg = getOpenAIConfig()
+    if (!openaiCfg.ok) return notConfigured(openaiCfg.missing)
 
-    if (byUserId) {
-      farmProfile = byUserId
-    } else {
-      const { data: byEmail } = await supabaseAdmin
-        .from('farm_profiles')
-        .select('*')
-        .eq('email', user.email!)
-        .maybeSingle()
-      if (byEmail) {
-        await supabaseAdmin.from('farm_profiles').update({ user_id: user.id }).eq('id', byEmail.id)
-        farmProfile = byEmail
-      }
+    const supabaseAdmin = getSupabaseAdmin()
+    const farmProfile = await getOwnFarmProfile(user)
+
+    const body = await req.json().catch(() => ({}))
+    const messages = sanitizeChatMessages((body as { messages?: unknown }).messages)
+    if (messages.length === 0) {
+      return NextResponse.json({ error: 'messages required' }, { status: 400 })
     }
-
-    const { messages } = await req.json()
 
     const farmCountry = farmProfile?.country || 'US'
     const isAU = farmCountry === 'AU'
@@ -124,7 +101,7 @@ export async function POST(req: NextRequest) {
           let status = 'active'
           if (daysUntil !== null && daysUntil < 0) status = 'EXPIRED'
           else if (daysUntil !== null && daysUntil <= 60) status = 'EXPIRING SOON'
-          return `- ${doc.doc_name} (${doc.doc_type || 'other'}) — Status: ${status}${daysUntil !== null ? `, ${daysUntil < 0 ? `expired ${Math.abs(daysUntil)} days ago` : `expires in ${daysUntil} days`}` : ', no expiry set'}${doc.issuing_body ? `, issued by ${doc.issuing_body}` : ''}`
+          return `- ${doc.doc_name} (${doc.doc_type || 'other'}) Status: ${status}${daysUntil !== null ? `, ${daysUntil < 0 ? `expired ${Math.abs(daysUntil)} days ago` : `expires in ${daysUntil} days`}` : ', no expiry set'}${doc.issuing_body ? `, issued by ${doc.issuing_body}` : ''}`
         })
         documentsContext = docLines.join('\n')
       }
@@ -142,7 +119,7 @@ export async function POST(req: NextRequest) {
 
       if (alerts && alerts.length > 0) {
         const alertLines = alerts.map(a =>
-          `- [${a.alert_type || 'alert'}] ${a.title}${a.description ? ': ' + a.description : ''}${a.action_required ? ' — Action: ' + a.action_required : ''}${a.due_date ? ' (Due: ' + a.due_date + ')' : ''}`
+          `- [${a.alert_type || 'alert'}] ${a.title}${a.description ? ': ' + a.description : ''}${a.action_required ? '. Action: ' + a.action_required : ''}${a.due_date ? ' (Due: ' + a.due_date + ')' : ''}`
         )
         alertsContext = alertLines.join('\n')
       }
@@ -167,7 +144,7 @@ export async function POST(req: NextRequest) {
 
       if (regulations.length > 0) {
         const regLines = regulations.map(r =>
-          `- [${r.severity}] ${r.title} (${r.agency || 'N/A'})${r.summary ? ': ' + r.summary : ''}${r.effective_date ? ' — Effective: ' + r.effective_date : ''}`
+          `- [${r.severity}] ${r.title} (${r.agency || 'N/A'})${r.summary ? ': ' + r.summary : ''}${r.effective_date ? '. Effective: ' + r.effective_date : ''}`
         )
         regulationsContext = regLines.join('\n')
       }
@@ -200,8 +177,8 @@ export async function POST(req: NextRequest) {
         return diff >= 0 && diff <= 60
       }).length
 
-      let docScore = Math.max(0, Math.min(100, 100 - expired * 15 - expiring * 8))
-      let alertScore = Math.max(0, Math.min(100, 100 - (alerts?.length || 0) * 5))
+      const docScore = Math.max(0, Math.min(100, 100 - expired * 15 - expiring * 8))
+      const alertScore = Math.max(0, Math.min(100, 100 - (alerts?.length || 0) * 5))
 
       let checklistScore = 100
       const items = checklistItems || []
@@ -244,7 +221,7 @@ export async function POST(req: NextRequest) {
 
       if (stateData) {
         const state = stateData as State
-        ragContext += `\n\n## Regulation Database — ${state.name} (${state.abbr})\n`
+        ragContext += `\n\n## Regulation Database: ${state.name} (${state.abbr})\n`
         ragContext += `Status: ${state.status_label || state.status}\n`
         ragContext += `Summary: ${state.summary}\n`
         ragContext += `Markets tracked: ${state.total_markets} (${state.counts?.unrestricted || 0} unrestricted, ${state.counts?.permitRequired || 0} permit required, ${state.counts?.prohibited || 0} prohibited)\n`
@@ -307,7 +284,7 @@ You have full context about this specific farm:
 - Operator: ${farmProfile.name || 'Unknown'}
 - State: ${farmProfile.state || 'Unknown'}
 - Farm types: ${farmProfile.farm_type?.join(', ') || 'Unknown'}
-- Commodity: ${farmProfile.commodity || 'NOT SET — ask the farmer what they grow'}
+- Commodity: ${farmProfile.commodity || 'NOT SET, ask the farmer what they grow'}
 - Acreage: ${farmProfile.acreage || 'Unknown'}
 - Country: ${isAU ? 'Australia' : 'United States'}
 
@@ -333,7 +310,7 @@ Your rules:
 2. Skip introductory preamble. Do not say "Great question" or "Here's what you need to know." Get straight to the specific situation.
 3. When a regulation applies, tell them:
    - Whether they are IN or OUT of compliance right now
-   - What specific action is needed (not a category of action — the actual next step)
+   - What specific action is needed (not a category of action, the actual next step)
    - A realistic timeline or deadline if one exists
    - What it will cost in time or money if you can estimate it
 4. If you can see a document is missing or expiring, call it out proactively without being asked.
@@ -344,8 +321,8 @@ Your rules:
 9. Use **bold** for emphasis. Use line breaks between paragraphs. Keep responses focused and direct.
 10. Always recommend consulting with a compliance professional for final determinations, but only mention this briefly at the end, not as the main focus.`
 
-    const completion = await openai.chat.completions.create({
-      model: 'gpt-4o-mini',
+    const completion = await getOpenAI().chat.completions.create({
+      model: FAIRCHILD_MODEL,
       messages: [
         { role: 'system', content: systemPrompt },
         ...messages.slice(-10),
@@ -354,14 +331,17 @@ Your rules:
       temperature: 0.4,
     })
 
-    const content = completion.choices[0].message.content || ''
+    const content = completion.choices[0]?.message?.content || ''
+    const isGated = isGenRequest && userPlan !== 'pro'
 
+    // Free plan: only a short preview of a drafted answer leaves the server.
+    const prices = isGated ? getDisplayPrices() : null
     return NextResponse.json({
-      content,
-      is_gated: isGenRequest && userPlan === 'free',
+      content: isGated ? gatedPreview(content) : content,
+      is_gated: isGated,
+      ...(prices ? { upgrade_label: `${prices.productName}: ${prices.monthlyLabel} or ${prices.yearlyLabel}` } : {}),
     })
   } catch (err) {
-    console.error('Chat error:', err)
-    return NextResponse.json({ error: 'Chat failed' }, { status: 500 })
+    return errorResponse(err, 'chat', 'Chat failed')
   }
 }

@@ -1,6 +1,7 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { Topology, GeometryCollection } from 'topojson-specification'
 
 type StateData = {
   abbr: string
@@ -39,7 +40,8 @@ export default function USMap({ states, onStateClick }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const [tooltip, setTooltip] = useState<{ x: number; y: number; content: string } | null>(null)
 
-  const stateMap = Object.fromEntries(states.map(s => [s.abbr, s]))
+  // Memoised so hovering (which sets tooltip state) does not redraw the whole map.
+  const stateMap = useMemo(() => Object.fromEntries(states.map(s => [s.abbr, s])), [states])
 
   useEffect(() => {
     const container = containerRef.current
@@ -50,8 +52,10 @@ export default function USMap({ states, onStateClick }: Props) {
     async function renderMap() {
       const d3 = await import('d3')
       const { feature, mesh } = await import('topojson-client')
-      const topoRes = await fetch('https://cdn.jsdelivr.net/npm/us-atlas@3/states-10m.json')
-      const us = await topoRes.json()
+      // Bundled with the app (us-atlas npm package), so the map has no runtime CDN call.
+      const us = (await import('us-atlas/states-10m.json')).default as unknown as Topology<{
+        states: GeometryCollection
+      }>
 
       if (cancelled || !container) return
 
@@ -65,7 +69,7 @@ export default function USMap({ states, onStateClick }: Props) {
         .attr('viewBox', `0 0 ${width} ${height}`)
         .attr('width', '100%')
         .attr('role', 'img')
-        .attr('aria-label', 'Interactive map of US states — click a state to view regulations')
+        .attr('aria-label', 'Interactive map of US states. Click a state to view regulations.')
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const geojson = feature(us, us.objects.states) as any
@@ -91,10 +95,11 @@ export default function USMap({ states, onStateClick }: Props) {
         .attr('cursor', 'pointer')
         .attr('tabindex', '0')
         .attr('role', 'button')
+        .attr('data-state', d => FIPS_TO_ABBR[d.id as string] || '')
         .attr('aria-label', d => {
           const abbr = FIPS_TO_ABBR[d.id as string]
           const st = abbr ? stateMap[abbr] : null
-          return st ? `${st.name} — ${st.status || 'unknown'} (${st.total_markets} markets)` : ''
+          return st ? `${st.name}: ${st.status || 'unknown'} (${st.total_markets} markets)` : ''
         })
         .on('mouseenter', function (event, d) {
           const abbr = FIPS_TO_ABBR[d.id as string]
@@ -102,7 +107,7 @@ export default function USMap({ states, onStateClick }: Props) {
           if (!st) return
           d3.select(this).attr('stroke', '#1a1a1a').attr('stroke-width', 2).raise()
           const [x, y] = d3.pointer(event, container)
-          setTooltip({ x, y: y - 10, content: `${st.name} — ${st.total_markets} markets` })
+          setTooltip({ x, y: y - 10, content: `${st.name}: ${st.total_markets} markets` })
         })
         .on('mousemove', function (event) {
           const [x, y] = d3.pointer(event, container)

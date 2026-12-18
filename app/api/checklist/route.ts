@@ -1,70 +1,62 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { createSupabaseServer } from '@/lib/supabase-server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { getSessionUser } from '@/lib/supabase-server'
+import { getSupabaseAdmin } from '@/lib/supabase'
+import { getOwnFarmProfile } from '@/lib/farm'
+import { errorResponse } from '@/lib/http'
+import { sortChecklistItems } from '@/lib/checklist-generator'
 
-// GET — fetch checklist items for the current user
+// GET: checklist items for the signed-in user's own farm
 export async function GET() {
   try {
-    const supabase = await createSupabaseServer()
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getSessionUser()
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
+    const profile = await getOwnFarmProfile(user)
+    if (!profile) return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
 
-    const { data: profile } = await supabaseAdmin
-      .from('farm_profiles')
-      .select('id')
-      .eq('user_id', user.id)
-      .maybeSingle()
-
-    if (!profile) {
-      return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
-    }
-
-    const { data: items } = await supabaseAdmin
+    const { data: items } = await getSupabaseAdmin()
       .from('fr_checklist_items')
       .select('*')
       .eq('farm_id', profile.id)
       .order('priority', { ascending: true })
       .order('section', { ascending: true })
 
-    return NextResponse.json({ items: items || [] })
+    return NextResponse.json({ items: sortChecklistItems(items || []) })
   } catch (err) {
-    console.error('Checklist GET error:', err)
-    return NextResponse.json({ error: 'Failed to fetch checklist' }, { status: 500 })
+    return errorResponse(err, 'checklist GET', 'Failed to fetch checklist')
   }
 }
 
-// PATCH — toggle is_checked on a checklist item
+// PATCH: tick or untick one item. Only items on the caller's own farm can change.
 export async function PATCH(req: NextRequest) {
   try {
-    const supabase = await createSupabaseServer()
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await getSessionUser()
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-    }
-
-    const { id, is_checked } = await req.json()
-    if (!id || typeof is_checked !== 'boolean') {
+    const body = await req.json().catch(() => ({}))
+    const { id, is_checked } = body as { id?: unknown; is_checked?: unknown }
+    if (typeof id !== 'string' || !id || typeof is_checked !== 'boolean') {
       return NextResponse.json({ error: 'id and is_checked required' }, { status: 400 })
     }
 
-    const { error } = await supabaseAdmin
-      .from('fr_checklist_items')
-      .update({
-        is_checked,
-        checked_at: is_checked ? new Date().toISOString() : null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', id)
+    const profile = await getOwnFarmProfile(user)
+    if (!profile) return NextResponse.json({ error: 'Profile not found' }, { status: 404 })
 
-    if (error) throw error
+    const now = new Date().toISOString()
+    const { data, error } = await getSupabaseAdmin()
+      .from('fr_checklist_items')
+      .update({ is_checked, checked_at: is_checked ? now : null, updated_at: now })
+      .eq('id', id)
+      .eq('farm_id', profile.id)
+      .select('id')
+
+    if (error) throw new Error(error.message)
+    if (!data || data.length === 0) {
+      return NextResponse.json({ error: 'Item not found' }, { status: 404 })
+    }
 
     return NextResponse.json({ success: true })
   } catch (err) {
-    console.error('Checklist PATCH error:', err)
-    return NextResponse.json({ error: 'Failed to update checklist' }, { status: 500 })
+    return errorResponse(err, 'checklist PATCH', 'Failed to update checklist')
   }
 }

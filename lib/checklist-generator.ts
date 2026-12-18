@@ -1,3 +1,5 @@
+import type { SupabaseClient } from '@supabase/supabase-js'
+
 type RegSection = Record<string, unknown>
 
 type MarketData = {
@@ -41,7 +43,7 @@ export function generateChecklist(market: MarketData, farm: FarmData): Checklist
     } else if (status.includes('exempt') || status.includes('qualified')) {
       items.push({
         section: 'fsma',
-        title: 'FSMA: Qualified Exempt — maintain records',
+        title: 'FSMA: Qualified exempt, keep records',
         description: String(market.fsma.details || 'Keep documentation proving qualified exemption status. Must maintain records.'),
         priority: 'medium',
       })
@@ -89,7 +91,7 @@ export function generateChecklist(market: MarketData, farm: FarmData): Checklist
     })
   }
 
-  // Organic — only if farmer is organic
+  // Organic: only if farmer is organic
   const isOrganic = farm.farm_type?.includes('organic')
   if (market.organic && isOrganic) {
     const required = market.organic.required
@@ -146,7 +148,7 @@ export function generateChecklist(market: MarketData, farm: FarmData): Checklist
     const exempt = market.tax.salesTaxExempt
     items.push({
       section: 'tax',
-      title: exempt ? 'Sales Tax: Exempt' : 'Sales Tax: May apply — verify',
+      title: exempt ? 'Sales Tax: Exempt' : 'Sales Tax: May apply, check',
       description: String(market.tax.details || 'Check local sales tax requirements for farm products.'),
       priority: exempt ? 'low' : 'medium',
     })
@@ -180,4 +182,35 @@ export function generateChecklist(market: MarketData, farm: FarmData): Checklist
   items.sort((a, b) => (priorityOrder[a.priority] ?? 1) - (priorityOrder[b.priority] ?? 1))
 
   return items
+}
+
+/**
+ * Replace a farm's checklist with fresh items for a market.
+ * Returns how many items were written.
+ */
+export async function regenerateChecklist(
+  admin: SupabaseClient,
+  profile: FarmData & { id: string; market_id?: string | null },
+  market: MarketData & { id: string },
+): Promise<number> {
+  await admin.from('fr_checklist_items').delete().eq('farm_id', profile.id)
+  const items = generateChecklist(market, profile)
+  if (items.length > 0) {
+    const { error } = await admin
+      .from('fr_checklist_items')
+      .insert(items.map(item => ({ ...item, farm_id: profile.id, market_id: market.id })))
+    if (error) throw new Error(error.message)
+  }
+  return items.length
+}
+
+const PRIORITY_RANK: Record<string, number> = { high: 0, medium: 1, low: 2 }
+
+/** Database order on the text column puts "low" before "medium"; sort by real priority instead. */
+export function sortChecklistItems<T extends { priority?: string | null; section?: string | null }>(items: T[]): T[] {
+  return [...items].sort(
+    (a, b) =>
+      (PRIORITY_RANK[a.priority ?? ''] ?? 1) - (PRIORITY_RANK[b.priority ?? ''] ?? 1) ||
+      String(a.section ?? '').localeCompare(String(b.section ?? ''))
+  )
 }

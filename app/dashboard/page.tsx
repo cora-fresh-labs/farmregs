@@ -5,6 +5,7 @@ import Link from 'next/link'
 import Header from '@/components/Header'
 import ChatWidget from '@/components/ChatWidget'
 import ChecklistSection from '@/components/ChecklistSection'
+import NotSetUp from '@/components/NotSetUp'
 import type { FarmProfile, FarmDocument, FarmRegulation, FarmAlert, Market } from '@/lib/supabase'
 
 type DashboardData = {
@@ -25,8 +26,8 @@ type ChecklistItem = {
   is_checked: boolean
 }
 
-function DaysUntil({ date }: { date: string }) {
-  const days = Math.ceil((new Date(date).getTime() - Date.now()) / 86400000)
+function DaysUntil({ date, now }: { date: string; now: number }) {
+  const days = Math.ceil((new Date(date).getTime() - now) / 86400000)
   if (days < 0) return <span className="text-red-600 font-semibold">Expired {Math.abs(days)}d ago</span>
   if (days <= 30) return <span className="text-amber-600 font-semibold">Expires in {days}d</span>
   return <span className="text-[var(--teal)]">Exp. {new Date(date).toLocaleDateString()}</span>
@@ -83,11 +84,43 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [notSetUp, setNotSetUp] = useState(false)
+  const [loadedAt] = useState(() => Date.now())
+  const [digestStatus, setDigestStatus] = useState('')
+  const [billingStatus, setBillingStatus] = useState('')
+
+  async function openBillingPortal() {
+    setBillingStatus('Opening...')
+    try {
+      const res = await fetch('/api/billing/portal', { method: 'POST' })
+      const body = await res.json().catch(() => ({}))
+      if (res.ok && typeof body.url === 'string') {
+        window.location.assign(body.url)
+        return
+      }
+      setBillingStatus(res.status === 503 ? 'Billing is not switched on yet.' : 'Could not open billing. Please try again later.')
+    } catch {
+      setBillingStatus('Could not open billing. Please try again later.')
+    }
+  }
+
+  async function sendDigest() {
+    setDigestStatus('Sending...')
+    try {
+      const res = await fetch('/api/notify', { method: 'POST' })
+      if (res.ok) setDigestStatus('Digest sent to your email.')
+      else if (res.status === 503) setDigestStatus('Email is not set up yet, so no digest was sent.')
+      else setDigestStatus('Could not send the digest. Please try again later.')
+    } catch {
+      setDigestStatus('Could not send the digest. Please try again later.')
+    }
+  }
 
   useEffect(() => {
     fetch('/api/dashboard')
-      .then(r => r.json())
-      .then(d => {
+      .then(async r => {
+        if (r.status === 503) { setNotSetUp(true); return }
+        const d = await r.json()
         if (d.error) { setError(d.error); return }
         setData(d)
       })
@@ -101,6 +134,13 @@ export default function DashboardPage() {
         <div className="w-8 h-8 border-2 border-[var(--navy)] border-t-transparent rounded-full animate-spin mx-auto mb-4" />
         <p className="text-[var(--slate)] font-[family-name:var(--font-body)]">Loading your compliance dashboard...</p>
       </div>
+    </div>
+  )
+
+  if (notSetUp) return (
+    <div className="min-h-screen bg-[var(--white)]">
+      <Header />
+      <NotSetUp what="Your dashboard" />
     </div>
   )
 
@@ -263,7 +303,7 @@ export default function DashboardPage() {
                       <polyline points="20 6 9 17 4 12" />
                     </svg>
                   </div>
-                  <p className="font-[family-name:var(--font-body)]">No active alerts — your farm looks compliant!</p>
+                  <p className="font-[family-name:var(--font-body)]">No active alerts right now.</p>
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -357,7 +397,7 @@ export default function DashboardPage() {
                     </div>
                     <p className="text-xs text-[var(--muted)] font-[family-name:var(--font-body)]">{doc.doc_type?.replace('_', ' ')}</p>
                     {doc.expiry_date && (
-                      <p className="text-xs mt-1 font-[family-name:var(--font-body)]"><DaysUntil date={doc.expiry_date} /></p>
+                      <p className="text-xs mt-1 font-[family-name:var(--font-body)]"><DaysUntil date={doc.expiry_date} now={loadedAt} /></p>
                     )}
                   </div>
                 ))}
@@ -379,13 +419,35 @@ export default function DashboardPage() {
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /><line x1="3" y1="9" x2="21" y2="9" /><line x1="9" y1="21" x2="9" y2="9" /></svg>
                   Browse regulations
                 </Link>
+                <Link href="/changes" className="flex items-center gap-2 text-sm text-[var(--ocean)] hover:underline font-[family-name:var(--font-body)]">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></svg>
+                  What changed
+                </Link>
                 <button
-                  onClick={() => fetch('/api/notify', { method: 'POST' })}
+                  onClick={sendDigest}
                   className="flex items-center gap-2 text-sm text-[var(--ocean)] hover:underline font-[family-name:var(--font-body)]"
                 >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" /><polyline points="22,6 12,13 2,6" /></svg>
                   Send compliance digest
                 </button>
+                {profile.plan === 'pro' ? (
+                  <button
+                    onClick={openBillingPortal}
+                    className="flex items-center gap-2 text-sm text-[var(--ocean)] hover:underline font-[family-name:var(--font-body)]"
+                  >
+                    Manage billing
+                  </button>
+                ) : (
+                  <Link href="/upgrade" className="flex items-center gap-2 text-sm text-[var(--ocean)] hover:underline font-[family-name:var(--font-body)]">
+                    See FarmRegs Pro
+                  </Link>
+                )}
+                {billingStatus && (
+                  <p role="status" className="text-xs text-[var(--slate)] font-[family-name:var(--font-body)]">{billingStatus}</p>
+                )}
+                {digestStatus && (
+                  <p role="status" className="text-xs text-[var(--slate)] font-[family-name:var(--font-body)]">{digestStatus}</p>
+                )}
               </div>
             </div>
           </div>

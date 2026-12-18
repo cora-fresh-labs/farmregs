@@ -1,17 +1,51 @@
-import { NextRequest, NextResponse } from 'next/server'
-import OpenAI from 'openai'
-import { supabaseAdmin } from './supabase'
+import { NextResponse } from 'next/server'
+import { timingSafeEqual } from 'node:crypto'
+import { getOpenAI, FAIRCHILD_MODEL } from './openai'
+import { getOpenAIConfig, getSupabaseAdminConfig, missingFrom } from './env'
+import { notConfigured } from './http'
 
 // --- Auth ---
 
-export function verifyCronAuth(req: NextRequest): NextResponse | null {
-  const secret = process.env.CRON_SECRET
-  if (!secret) return null // Allow in dev when no secret is set
+function safeEqual(a: string, b: string): boolean {
+  const ab = Buffer.from(a, 'utf8')
+  const bb = Buffer.from(b, 'utf8')
+  if (ab.length !== bb.length) {
+    // Still do a compare of equal length so timing does not reveal much.
+    timingSafeEqual(ab, ab)
+    return false
+  }
+  return timingSafeEqual(ab, bb)
+}
 
-  const auth = req.headers.get('authorization')
-  if (auth !== `Bearer ${secret}`) {
+/**
+ * Cron auth. Fails closed:
+ * - CRON_SECRET unset: 503 { error: "cron_not_configured" }
+ * - Authorization header not exactly "Bearer <CRON_SECRET>": 401
+ * - otherwise null (allowed)
+ * Vercel sends this header itself once CRON_SECRET is set on the project.
+ */
+export function verifyCronAuth(req: Request, env: Record<string, string | undefined> = process.env): NextResponse | null {
+  const secret = env.CRON_SECRET
+  if (!secret || secret.trim() === '') {
+    console.warn('[farmregs] Cron called but CRON_SECRET is not set; refusing.')
+    return NextResponse.json({ error: 'cron_not_configured' }, { status: 503 })
+  }
+  const auth = req.headers.get('authorization') ?? ''
+  if (!safeEqual(auth, `Bearer ${secret}`)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   }
+  return null
+}
+
+/**
+ * Auth first (fail closed), then make sure the services a sync needs are set.
+ * Returns a response to send, or null to carry on.
+ */
+export function cronGuard(req: Request): NextResponse | null {
+  const authErr = verifyCronAuth(req)
+  if (authErr) return authErr
+  const missing = missingFrom(getSupabaseAdminConfig(), getOpenAIConfig())
+  if (missing) return notConfigured(missing)
   return null
 }
 
@@ -30,6 +64,17 @@ export function setCache<T>(key: string, data: T): void {
   cache.set(key, { data, ts: Date.now() })
 }
 
+// --- Federal Register ---
+
+/**
+ * Base URL for the Federal Register API. Local test runs point this at the
+ * fake server (FEDERAL_REGISTER_API_BASE) so no live call is made.
+ */
+export function federalRegisterBase(env: Record<string, string | undefined> = process.env): string {
+  const v = env.FEDERAL_REGISTER_API_BASE?.trim()
+  return (v || 'https://www.federalregister.gov').replace(/\/+$/, '')
+}
+
 // --- Fetch with Timeout ---
 
 export async function fetchWithTimeout(url: string, timeoutMs = 10000): Promise<Response> {
@@ -44,15 +89,16 @@ export async function fetchWithTimeout(url: string, timeoutMs = 10000): Promise<
 
 // --- AI Summarization ---
 
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY! })
+const SEVERITIES = ['critical', 'warning', 'info']
+const CHANGE_TYPES = ['new_rule', 'amendment', 'repeal', 'deadline', 'guidance']
 
 export async function summarizeChange(title: string, rawText: string): Promise<{
   summary: string
   severity: string
   change_type: string
 }> {
-  const completion = await openai.chat.completions.create({
-    model: 'gpt-4o-mini',
+  const completion = await getOpenAI().chat.completions.create({
+    model: FAIRCHILD_MODEL,
     messages: [
       {
         role: 'system',
@@ -75,61 +121,11 @@ Return ONLY valid JSON, no markdown.`,
   try {
     const parsed = JSON.parse(completion.choices[0].message.content || '{}')
     return {
-      summary: parsed.summary || title,
-      severity: parsed.severity || 'info',
-      change_type: parsed.change_type || 'guidance',
+      summary: typeof parsed.summary === 'string' && parsed.summary.trim() ? parsed.summary.trim().slice(0, 1000) : title,
+      severity: SEVERITIES.includes(parsed.severity) ? parsed.severity : 'info',
+      change_type: CHANGE_TYPES.includes(parsed.change_type) ? parsed.change_type : 'guidance',
     }
   } catch {
     return { summary: title, severity: 'info', change_type: 'guidance' }
   }
-}
-
-// --- Insert Regulation Update ---
-
-export async function insertRegulationUpdate(update: {
-  state_id?: string | null
-  market_id?: string | null
-  source: string
-  title: string
-  summary: string
-  change_type: string
-  severity: string
-  source_url?: string | null
-  effective_date?: string | null
-}): Promise<void> {
-  const { error } = await supabaseAdmin.from('fr_regulation_updates').insert([update])
-  if (error) {
-    console.error('Failed to insert regulation update:', error.message)
-  }
-}
-
-// --- Create Alert for Affected Farmers ---
-
-export async function createAlertsForState(
-  stateAbbr: string,
-  title: string,
-  description: string,
-  severity: string,
-): Promise<number> {
-  // Find farms in this state
-  const { data: farms } = await supabaseAdmin
-    .from('farm_profiles')
-    .select('id')
-    .eq('state', stateAbbr)
-
-  if (!farms || farms.length === 0) return 0
-
-  const alerts = farms.map(f => ({
-    farm_id: f.id,
-    alert_type: 'regulation_change',
-    title,
-    description,
-    action_required: severity === 'critical' ? 'Review immediately' : 'Review when convenient',
-    status: 'active',
-  }))
-
-  const { error } = await supabaseAdmin.from('farm_alerts').insert(alerts)
-  if (error) console.error('Failed to create alerts:', error.message)
-
-  return alerts.length
 }

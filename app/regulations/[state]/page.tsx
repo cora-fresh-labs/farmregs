@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import Header from '@/components/Header'
+import NotSetUp from '@/components/NotSetUp'
 import Breadcrumb from '@/components/Breadcrumb'
 import StatCards from '@/components/StatCards'
 import MarketTable from '@/components/MarketTable'
@@ -42,14 +43,28 @@ export default function StatePage() {
   const [data, setData] = useState<StateData | null>(null)
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState<string | null>(null)
+  const [notSetUp, setNotSetUp] = useState(false)
 
   useEffect(() => {
     if (!abbr) return
     fetch(`/api/states/${abbr}`)
-      .then(r => r.json())
-      .then(d => { setData(d); setLoading(false) })
-      .catch(() => setLoading(false))
+      .then(async r => {
+        if (r.status === 503) { setNotSetUp(true); return }
+        if (!r.ok) return
+        setData(await r.json())
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false))
   }, [abbr])
+
+  if (notSetUp) {
+    return (
+      <div className="min-h-screen bg-[var(--white)]">
+        <Header />
+        <NotSetUp what="State regulations" />
+      </div>
+    )
+  }
 
   if (loading) {
     return (

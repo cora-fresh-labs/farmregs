@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { useParams } from 'next/navigation'
 import Link from 'next/link'
 import Header from '@/components/Header'
+import NotSetUp from '@/components/NotSetUp'
 import Breadcrumb from '@/components/Breadcrumb'
 import MarketDetail from '@/components/MarketDetail'
 import QuickFacts from '@/components/QuickFacts'
@@ -28,14 +29,21 @@ export default function MarketPage() {
   const [loading, setLoading] = useState(true)
   const [pinning, setPinning] = useState(false)
   const [pinned, setPinned] = useState(false)
+  const [pinError, setPinError] = useState('')
+  const [notSetUp, setNotSetUp] = useState(false)
 
   useEffect(() => {
     if (!params.market) return
-    fetch(`/api/markets/${params.market}`)
-      .then(r => r.json())
-      .then(d => { setData(d); setLoading(false) })
-      .catch(() => setLoading(false))
-  }, [params.market])
+    const qs = params.state ? `?state=${encodeURIComponent(params.state)}` : ''
+    fetch(`/api/markets/${encodeURIComponent(params.market)}${qs}`)
+      .then(async r => {
+        if (r.status === 503) { setNotSetUp(true); return }
+        if (!r.ok) return
+        setData(await r.json())
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false))
+  }, [params.market, params.state])
 
   const handlePin = async () => {
     if (!data || pinning) return
@@ -47,9 +55,21 @@ export default function MarketPage() {
         body: JSON.stringify({ market_id: data.id }),
       })
       if (res.ok) setPinned(true)
+      else setPinError('Could not save your market. Please try again.')
+    } catch {
+      setPinError('Could not save your market. Please try again.')
     } finally {
       setPinning(false)
     }
+  }
+
+  if (notSetUp) {
+    return (
+      <div className="min-h-screen bg-[var(--white)]">
+        <Header />
+        <NotSetUp what="Market regulations" />
+      </div>
+    )
   }
 
   if (loading) {
@@ -116,6 +136,12 @@ export default function MarketPage() {
                 {pinning ? 'Pinning...' : 'This is my market'}
               </button>
             )}
+            {pinned && (
+              <Link href="/dashboard" className="ml-auto text-sm text-[var(--ocean)] hover:underline">
+                Go to your checklist
+              </Link>
+            )}
+            {pinError && <span className="text-sm text-red-700">{pinError}</span>}
           </div>
         </div>
 
